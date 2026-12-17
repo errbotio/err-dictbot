@@ -1,56 +1,64 @@
-from time import sleep
 import json
-from errbot import botcmd, BotPlugin, PY2
-from dictclient import Database, Connection
+from time import sleep
+from urllib.parse import quote
+from urllib.request import Request, urlopen
 
-if PY2:
-    from urllib2 import urlopen, quote, Request
-else:
-    from urllib.request import urlopen, quote, Request
+from errbot import BotPlugin, botcmd
 
-GOOGLE_WEB_URL = 'https://ajax.googleapis.com/ajax/services/search/web?v=1.0&q=%s'
+try:
+    from .dictclient import Connection, Database
+except ImportError:
+    try:
+        from dictbot.dictclient import Connection, Database
+    except ImportError:
+        from dictclient import Connection, Database
+
+GOOGLE_WEB_URL = "https://ajax.googleapis.com/ajax/services/search/web?v=1.0&q=%s"
 
 
 class DictBot(BotPlugin):
-    min_err_version = '1.6.0'
-
     @botcmd
     def define(self, mess, args):
-        """ Query dict.org for a definition
+        """Query dict.org for a definition.
+
         Example: !define cat
-        It will find the english definition of 'cat'
+        It will find the english definition of 'cat'.
         """
-        if not args:
-            return 'You need at least a word as parameter.'
-        args = args.strip()
-        conn = Connection('dict.org')
-        english = Database(conn, 'english')
-        definitions = english.define(args)
+        if not args or not args.strip():
+            return "You need at least a word as parameter."
+        word = args.strip()
+        with Connection("dict.org") as conn:
+            english = Database(conn, "english")
+            definitions = english.define(word)
         if not definitions:
-            return 'Sorry I cannot find any definition for "%s"' % args
-        return '\n\n'.join([definition.getword() + ': ' + definition.getdefstr() for definition in definitions])
+            return f'Sorry I cannot find any definition for "{word}"'
+        return "\n\n".join(f"{definition.getword()}: {definition.getdefstr()}" for definition in definitions)
 
     def get_estimated_count(self, query):
-        request = Request(GOOGLE_WEB_URL % quote(query), None, {'Referer': 'http://www.gootz.net/'})
-        response = urlopen(request)
-        results = json.loads(response.read().decode('utf-8'))
-        return int(results['responseData']['cursor']['estimatedResultCount'])
+        request = Request(GOOGLE_WEB_URL % quote(query), None, {"Referer": "http://www.gootz.net/"})
+        with urlopen(request) as response:
+            results = json.loads(response.read().decode("utf-8"))
+        return int(results["responseData"]["cursor"]["estimatedResultCount"])
 
     @botcmd
     def battle(self, mess, args):
-        """ Shows you who wins between the two
+        """Shows you who wins between the two.
+
         Example: !battle toto vs titi
         """
-        SYNTAX = 'To start a google battle write a query like !battle toto vs titi'
-        if not args or args.find(' vs ') == -1:
-            return SYNTAX
-        args = args.split(' vs ')
-        left = args[0].strip()
-        right = args[1].strip()
+        syntax = "To start a google battle write a query like !battle toto vs titi"
+        if not args or " vs " not in args:
+            return syntax
+        left, right = (part.strip() for part in args.split(" vs ", 1))
         if not left or not right:
-            return SYNTAX
+            return syntax
         left_result = self.get_estimated_count(left)
-        self.send(mess.getFrom(), 'On the left "%s" gets %i points .... and on the right ... ' % (left, left_result), message_type=mess.getType())
+        self.send(
+            mess.frm,
+            f'On the left "{left}" gets {left_result} points .... and on the right ... ',
+            in_reply_to=mess,
+        )
         right_result = self.get_estimated_count(right)
         sleep(1)
-        return '"%s" gets %i points!\nthe WINNER IS *** %s *** !!' % (right, right_result, left if left_result > right_result else right)
+        winner = left if left_result > right_result else right
+        return f'"{right}" gets {right_result} points!\nthe WINNER IS *** {winner} *** !!'
