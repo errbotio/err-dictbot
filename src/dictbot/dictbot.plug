@@ -2,8 +2,11 @@
 Name = DictBot
 Module = dictBot
 
-[Python]
-Version = 2+
-
 [Documentation]
 Description = What does this word means ?
+
+[Python]
+Version = 3
+
+[Errbot]
+min = 6.1.0
