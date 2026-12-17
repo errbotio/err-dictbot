@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "errbot-plugin-dictbot"
+version = "0.1.0"
+description = "Errbot plugin to query word definitions, run Google battles, and search beers."
+readme = "README.rst"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "errbot>=6.2.1",
+    "pre-commit>=4.0",
+    "pytest>=9.0",
+    "ruff>=0.15.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/errbotio/err-dictbot"
+Repository = "https://github.com/errbotio/err-dictbot"
+
+[project.entry-points."errbot.plugins"]
+dictbot = "dictbot:DictBot"
+beerbot = "dictbot:BeerBot"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+dictbot = ["*.plug"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]

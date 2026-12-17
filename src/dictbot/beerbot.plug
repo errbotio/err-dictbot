@@ -2,8 +2,11 @@
 Name = BeerBot
 Module = beerBot
 
-[Python]
-Version = 2+
-
 [Documentation]
 Description = Find me this beer !
+
+[Python]
+Version = 3
+
+[Errbot]
+min = 6.1.0
