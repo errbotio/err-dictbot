@@ -1,55 +1,84 @@
 import json
-from urllib.parse import quote
-from urllib.request import urlopen
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
 
 from errbot import BotPlugin, botcmd
 
+OPEN_FOOD_FACTS_SEARCH_URL = "https://search.openfoodfacts.org/search"
+OPEN_FOOD_FACTS_PRODUCT_URL = "https://world.openfoodfacts.org/product/%s"
+USER_AGENT = "err-dictbot/0.1 (https://github.com/errbotio/err-dictbot)"
+SEARCH_FIELDS = ",".join(
+    [
+        "code",
+        "product_name",
+        "brands",
+        "generic_name",
+        "quantity",
+        "ingredients_text",
+        "image_front_url",
+        "image_front_small_url",
+        "image_url",
+    ]
+)
+
+
+def _format_brands(brands):
+    if not brands:
+        return ""
+    if isinstance(brands, str):
+        brands = [brands]
+    cleaned = [brand.split(":", 1)[1] if ":" in brand else brand for brand in brands if brand]
+    return ", ".join(cleaned)
+
 
 class BeerBot(BotPlugin):
-    BREWERY_DB_URL_SEARCH = "http://api.brewerydb.com/v2/search?key=%s"
-
-    def get_configuration_template(self):
-        return {"BREWERY_DB_TOKEN": "00112233445566778899aabbccddeeff"}
-
-    def configure(self, configuration):
-        if configuration:
-            if not isinstance(configuration, dict):
-                raise Exception("Wrong configuration type")
-
-            if "BREWERY_DB_TOKEN" not in configuration:
-                raise Exception("Wrong configuration type, it should contain BREWERY_DB_TOKEN")
-
-            if len(configuration) > 1:
-                raise Exception("What else did you try to insert in my config ?")
-
-        super().configure(configuration)
+    SEARCH_URL = OPEN_FOOD_FACTS_SEARCH_URL
+    MAX_RESULTS = 5
 
     @botcmd
     def beer(self, mess, args):
-        """Find back a beer from the Brewery DB."""
+        """Search for a beer via Open Food Facts."""
         if not args or not args.strip():
             return "What beer do you want me to search for ?"
-        if not self.config:
-            return "This plugin needs to be configured... run !config BeerBot"
 
-        token = self.config.get("BREWERY_DB_TOKEN", None)
-        if token is None:
-            return "Invalid configuration"
+        query = args.strip()
+        escaped = query.replace("\\", "\\\\").replace('"', '\\"')
+        params = urlencode(
+            {
+                "q": f'categories:"en:beers" AND "{escaped}"',
+                "page_size": self.MAX_RESULTS,
+                "fields": SEARCH_FIELDS,
+            }
+        )
+        request = Request(f"{self.SEARCH_URL}?{params}", headers={"User-Agent": USER_AGENT})
+        with urlopen(request, timeout=10) as content:
+            results = json.loads(content.read().decode("utf-8"))
 
-        url = f"{self.BREWERY_DB_URL_SEARCH % token}&q={quote(args.strip())}&type=beer"
-        with urlopen(url) as content:
-            results = json.load(content)
-        for beer_data in results.get("data", []):
-            name = beer_data.get("name", None)
-            description = beer_data.get("description", "")
-            labels = beer_data.get("labels", None)
-            label_icon = labels.get("icon") if labels else None
-            label_medium = labels.get("medium") if labels else None
-            label_large = labels.get("large") if labels else None
-            chosen_label = label_medium or label_large or label_icon
+        hits = results.get("hits", [])
+        if not hits:
+            return f'No beers found matching "{query}".'
+
+        for beer_data in hits:
+            name = beer_data.get("product_name")
+            brands = _format_brands(beer_data.get("brands"))
+            quantity = beer_data.get("quantity")
+            description = beer_data.get("generic_name") or beer_data.get("ingredients_text") or ""
+            code = beer_data.get("code")
+            chosen_label = (
+                beer_data.get("image_front_url") or beer_data.get("image_url") or beer_data.get("image_front_small_url")
+            )
             if chosen_label:
                 self.send(mess.frm, chosen_label, in_reply_to=mess)
-            if name:
-                shortdesc = f"{name}\n{description}"
-                self.send(mess.frm, shortdesc, in_reply_to=mess)
+            if name or brands:
+                header = name or brands
+                if name and brands and brands.lower() not in name.lower():
+                    header = f"{name} ({brands})"
+                if quantity:
+                    header = f"{header} [{quantity}]"
+                lines = [header]
+                if description:
+                    lines.append(description)
+                if code:
+                    lines.append(OPEN_FOOD_FACTS_PRODUCT_URL % code)
+                self.send(mess.frm, "\n".join(lines), in_reply_to=mess)
         return "/me is looking for your beer"

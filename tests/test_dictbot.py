@@ -336,13 +336,13 @@ class TestDictBotCommands:
     @pytest.mark.parametrize("cmd", ["!battle", "!battle onlyone", "!battle  vs titi", "!battle toto vs "])
     def test_battle_invalid_syntax(self, testbot, cmd):
         testbot.push_message(cmd)
-        assert testbot.pop_message() == "To start a google battle write a query like !battle toto vs titi"
+        assert testbot.pop_message() == "To start a battle write a query like !battle toto vs titi"
 
     def test_battle_left_wins(self, testbot):
         _, mod = self._plugin_module(testbot)
         responses = [
-            io.BytesIO(json.dumps({"responseData": {"cursor": {"estimatedResultCount": "5000"}}}).encode("utf-8")),
-            io.BytesIO(json.dumps({"responseData": {"cursor": {"estimatedResultCount": "100"}}}).encode("utf-8")),
+            io.BytesIO(json.dumps({"query": {"searchinfo": {"totalhits": 5000}}}).encode("utf-8")),
+            io.BytesIO(json.dumps({"query": {"searchinfo": {"totalhits": 100}}}).encode("utf-8")),
         ]
 
         with patch.object(mod, "urlopen", side_effect=responses) as mock_urlopen, patch.object(mod, "sleep"):
@@ -351,6 +351,9 @@ class TestDictBotCommands:
             second = testbot.pop_message()
 
         assert mock_urlopen.call_count == 2
+        first_req = mock_urlopen.call_args_list[0].args[0]
+        assert "en.wikipedia.org/w/api.php" in first_req.full_url
+        assert "srsearch=toto" in first_req.full_url
         assert 'On the left "toto" gets 5000 points' in first
         assert '"titi" gets 100 points!' in second
         assert "WINNER IS *** toto ***" in second
@@ -358,8 +361,8 @@ class TestDictBotCommands:
     def test_battle_right_wins(self, testbot):
         _, mod = self._plugin_module(testbot)
         responses = [
-            io.BytesIO(json.dumps({"responseData": {"cursor": {"estimatedResultCount": "42"}}}).encode("utf-8")),
-            io.BytesIO(json.dumps({"responseData": {"cursor": {"estimatedResultCount": "999"}}}).encode("utf-8")),
+            io.BytesIO(json.dumps({"query": {"searchinfo": {"totalhits": 42}}}).encode("utf-8")),
+            io.BytesIO(json.dumps({"query": {"searchinfo": {"totalhits": 999}}}).encode("utf-8")),
         ]
 
         with patch.object(mod, "urlopen", side_effect=responses), patch.object(mod, "sleep"):
@@ -370,6 +373,22 @@ class TestDictBotCommands:
         assert 'On the left "cats" gets 42 points' in first
         assert '"dogs" gets 999 points!' in second
         assert "WINNER IS *** dogs ***" in second
+
+    def test_battle_tie(self, testbot):
+        _, mod = self._plugin_module(testbot)
+        responses = [
+            io.BytesIO(json.dumps({"query": {"searchinfo": {"totalhits": 100}}}).encode("utf-8")),
+            io.BytesIO(json.dumps({"query": {"searchinfo": {"totalhits": 100}}}).encode("utf-8")),
+        ]
+
+        with patch.object(mod, "urlopen", side_effect=responses), patch.object(mod, "sleep"):
+            testbot.push_message("!battle foo vs bar")
+            first = testbot.pop_message()
+            second = testbot.pop_message()
+
+        assert 'On the left "foo" gets 100 points' in first
+        assert '"bar" gets 100 points!' in second
+        assert "TIE" in second
 
 
 class TestBeerBotCommands:
@@ -382,54 +401,33 @@ class TestBeerBotCommands:
         testbot.push_message(cmd)
         assert testbot.pop_message() == "What beer do you want me to search for ?"
 
-    def test_beer_unconfigured(self, testbot):
-        plugin, _ = self._plugin_module(testbot)
-        plugin.config = None
-        testbot.push_message("!beer ipa")
-        assert testbot.pop_message() == "This plugin needs to be configured... run !config BeerBot"
+    def test_beer_no_results(self, testbot):
+        _, mod = self._plugin_module(testbot)
+        fake_response = io.BytesIO(json.dumps({"hits": []}).encode("utf-8"))
 
-    def test_beer_invalid_config_token(self, testbot):
-        plugin, _ = self._plugin_module(testbot)
-        plugin.config = {"BREWERY_DB_TOKEN": None}
-        testbot.push_message("!beer ipa")
-        assert testbot.pop_message() == "Invalid configuration"
-
-    def test_beer_configure_validation(self, testbot):
-        plugin, _ = self._plugin_module(testbot)
-        assert plugin.get_configuration_template() == {"BREWERY_DB_TOKEN": "00112233445566778899aabbccddeeff"}
-
-        plugin.configure({"BREWERY_DB_TOKEN": "secret-token"})
-        assert plugin.config == {"BREWERY_DB_TOKEN": "secret-token"}
-
-        with pytest.raises(Exception, match="Wrong configuration type"):
-            plugin.configure(["not", "a", "dict"])
-
-        with pytest.raises(Exception, match="BREWERY_DB_TOKEN"):
-            plugin.configure({"OTHER_KEY": "value"})
-
-        with pytest.raises(Exception, match="What else"):
-            plugin.configure({"BREWERY_DB_TOKEN": "secret-token", "EXTRA": "nope"})
+        with patch.object(mod, "urlopen", return_value=fake_response):
+            testbot.push_message("!beer nonexistentbeer")
+            assert testbot.pop_message() == 'No beers found matching "nonexistentbeer".'
 
     def test_beer_search_results(self, testbot):
-        plugin, mod = self._plugin_module(testbot)
-        plugin.configure({"BREWERY_DB_TOKEN": "test-token"})
+        _, mod = self._plugin_module(testbot)
         payload = {
-            "data": [
+            "hits": [
                 {
-                    "name": "Hoppy Pale Ale",
-                    "description": "Crisp and citrusy.",
-                    "labels": {
-                        "icon": "http://example.com/icon.png",
-                        "medium": "http://example.com/medium.png",
-                        "large": "http://example.com/large.png",
-                    },
+                    "code": "0083783375251",
+                    "product_name": "Pale Ale",
+                    "brands": ["xx:Sierra Nevada"],
+                    "quantity": "355 ml",
+                    "generic_name": "Crisp and citrusy.",
+                    "image_front_url": "https://images.openfoodfacts.org/example-front.jpg",
+                    "image_url": "https://images.openfoodfacts.org/example.jpg",
                 },
                 {
-                    "name": "Dark Stout",
-                    "description": "Roasty malt flavor.",
-                    "labels": {
-                        "large": "http://example.com/stout-large.png",
-                    },
+                    "code": "5000213018958",
+                    "product_name": "Guinness Extra Stout",
+                    "brands": ["xx:Guinness"],
+                    "ingredients_text": "Water, malted barley, roasted barley, hops, yeast.",
+                    "image_front_small_url": "https://images.openfoodfacts.org/stout-small.jpg",
                 },
             ]
         }
@@ -439,11 +437,17 @@ class TestBeerBotCommands:
             testbot.push_message("!beer pale ale")
             messages = [testbot.pop_message() for _ in range(5)]
 
-        mock_urlopen.assert_called_once_with("http://api.brewerydb.com/v2/search?key=test-token&q=pale%20ale&type=beer")
-        assert messages[0] == "http://example.com/medium.png"
-        assert "Hoppy Pale Ale" in messages[1]
+        mock_urlopen.assert_called_once()
+        req = mock_urlopen.call_args.args[0]
+        assert req.full_url.startswith("https://search.openfoodfacts.org/search?")
+        assert "en%3Abeers" in req.full_url
+        assert "pale+ale" in req.full_url
+        assert messages[0] == "https://images.openfoodfacts.org/example-front.jpg"
+        assert "Pale Ale (Sierra Nevada) [355 ml]" in messages[1]
         assert "Crisp and citrusy." in messages[1]
-        assert messages[2] == "http://example.com/stout-large.png"
-        assert "Dark Stout" in messages[3]
-        assert "Roasty malt flavor." in messages[3]
+        assert "https://world.openfoodfacts.org/product/0083783375251" in messages[1]
+        assert messages[2] == "https://images.openfoodfacts.org/stout-small.jpg"
+        assert "Guinness Extra Stout" in messages[3]
+        assert "(Guinness)" not in messages[3]
+        assert "Water, malted barley" in messages[3]
         assert messages[4] == "/me is looking for your beer"

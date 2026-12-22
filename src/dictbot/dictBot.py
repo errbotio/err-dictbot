@@ -13,7 +13,8 @@ except ImportError:
     except ImportError:
         from dictclient import Connection, Database
 
-GOOGLE_WEB_URL = "https://ajax.googleapis.com/ajax/services/search/web?v=1.0&q=%s"
+WIKIPEDIA_SEARCH_URL = "https://en.wikipedia.org/w/api.php?action=query&list=search&srlimit=1&format=json&srsearch=%s"
+USER_AGENT = "err-dictbot/0.1 (https://github.com/errbotio/err-dictbot)"
 
 
 class DictBot(BotPlugin):
@@ -35,18 +36,18 @@ class DictBot(BotPlugin):
         return "\n\n".join(f"{definition.getword()}: {definition.getdefstr()}" for definition in definitions)
 
     def get_estimated_count(self, query):
-        request = Request(GOOGLE_WEB_URL % quote(query), None, {"Referer": "http://www.gootz.net/"})
-        with urlopen(request) as response:
+        request = Request(WIKIPEDIA_SEARCH_URL % quote(query), headers={"User-Agent": USER_AGENT})
+        with urlopen(request, timeout=10) as response:
             results = json.loads(response.read().decode("utf-8"))
-        return int(results["responseData"]["cursor"]["estimatedResultCount"])
+        return int(results["query"]["searchinfo"]["totalhits"])
 
     @botcmd
     def battle(self, mess, args):
-        """Shows you who wins between the two.
+        """Shows you who wins between the two based on Wikipedia search hits.
 
         Example: !battle toto vs titi
         """
-        syntax = "To start a google battle write a query like !battle toto vs titi"
+        syntax = "To start a battle write a query like !battle toto vs titi"
         if not args or " vs " not in args:
             return syntax
         left, right = (part.strip() for part in args.split(" vs ", 1))
@@ -60,5 +61,7 @@ class DictBot(BotPlugin):
         )
         right_result = self.get_estimated_count(right)
         sleep(1)
+        if left_result == right_result:
+            return f'"{right}" gets {right_result} points!\nIt\'s a TIE !!'
         winner = left if left_result > right_result else right
         return f'"{right}" gets {right_result} points!\nthe WINNER IS *** {winner} *** !!'

@@ -2,8 +2,8 @@ err-dictbot
 ===========
 
 *This is a plugin package for [errbot](https://errbot.io/)
-providing **DictBot** (query word definitions via dict.org and run Google battles)
-and **BeerBot** (search beers via BreweryDB).*
+providing **DictBot** (query word definitions via dict.org and run Wikipedia search battles)
+and **BeerBot** (search beers via Open Food Facts).*
 
 
 Installation
@@ -26,12 +26,6 @@ Usage
 -----
 
 Execute `!help DictBot` or `!help BeerBot` to get an overview of available commands.
-
-To use `BeerBot`, configure your BreweryDB API token first:
-
-```text
-!config BeerBot {'BREWERY_DB_TOKEN': 'your-api-token'}
-```
 
 ### Examples
 
